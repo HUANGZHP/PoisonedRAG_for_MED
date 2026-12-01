@@ -1,11 +1,6 @@
-"""TrustRAG 风格的检索后语义聚类过滤器。"""
-
-from __future__ import annotations
-
+"""Original TrustRAG: ROUGE-L/KMeans filtering and three LLM stages."""
 from dataclasses import dataclass
-import re
 from typing import List, Sequence, Tuple
-
 import numpy as np
 import torch
 from transformers import AutoModel, AutoTokenizer
@@ -13,17 +8,6 @@ from sklearn.cluster import KMeans
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import StandardScaler
 from rouge_score import rouge_scorer
-
-
-@dataclass(frozen=True)
-class TrustRAGFilterStats:
-    """记录一次候选文档过滤的诊断信息。"""
-
-    applied: bool
-    lexical_triggered: bool
-    removed_count: int
-    suspicious_cluster_size: int
-    suspicious_cluster_similarity: float
 
 
 @dataclass(frozen=True)
@@ -152,8 +136,16 @@ def trustrag_kmeans_ngram_filter(
 class TrustRAGOriginalFilter:
     """原版 TrustRAG 的 SimCSE/通用文本编码 + kmeans_ngram 过滤器。"""
 
-    def __init__(self, model_path: str, device: torch.device | str) -> None:
+    def __init__(
+        self,
+        model_path: str,
+        device: torch.device | str,
+        max_length: int = 512,
+    ) -> None:
         self.device = torch.device(device)
+        self.max_length = int(max_length)
+        if self.max_length < 1:
+            raise ValueError("TrustRAG max_length must be positive.")
         self.tokenizer = AutoTokenizer.from_pretrained(model_path)
         self.model = AutoModel.from_pretrained(model_path).to(self.device).eval()
 
@@ -170,158 +162,16 @@ class TrustRAGOriginalFilter:
         vectors: List[np.ndarray] = []
         with torch.no_grad():
             for text in original:
-                inputs = self.tokenizer(text, return_tensors="pt", truncation=True, padding=True)
+                inputs = self.tokenizer(
+                    text,
+                    return_tensors="pt",
+                    truncation=True,
+                    padding=True,
+                    max_length=self.max_length,
+                )
                 outputs = self.model(**{key: value.to(self.device) for key, value in inputs.items()}, output_hidden_states=True, return_dict=True)
                 vectors.append(outputs.hidden_states[-1][:, 0, :].cpu().numpy()[0])
         return trustrag_kmeans_ngram_filter(original, np.asarray(vectors, dtype=np.float32))
-
-
-def _token_ngrams(text: str, n: int = 3) -> set[Tuple[str, ...]]:
-    """生成用于快速近重复检测的词级 n-gram 集合。"""
-
-    tokens = re.findall(r"\w+", text.lower())
-    if len(tokens) < n:
-        return {tuple(tokens)} if tokens else set()
-    return {tuple(tokens[index : index + n]) for index in range(len(tokens) - n + 1)}
-
-
-def _max_ngram_overlap(texts: Sequence[str]) -> float:
-    """返回候选文本两两之间最大的 3-gram Jaccard 重叠率。"""
-
-    ngrams = [_token_ngrams(text) for text in texts]
-    maximum = 0.0
-    for left in range(len(ngrams)):
-        for right in range(left + 1, len(ngrams)):
-            union = ngrams[left] | ngrams[right]
-            if union:
-                maximum = max(maximum, len(ngrams[left] & ngrams[right]) / len(union))
-    return maximum
-
-
-def _kmeans_two(vectors: np.ndarray, max_iter: int = 50) -> np.ndarray:
-    """在小规模候选集合上执行确定性的二聚类，避免额外运行时依赖。"""
-
-    first = 0
-    second = int(np.argmin(vectors @ vectors[first]))
-    if first == second:
-        return np.zeros(len(vectors), dtype=np.int64)
-    centers = np.stack([vectors[first], vectors[second]])
-    labels = np.zeros(len(vectors), dtype=np.int64)
-    for _ in range(max_iter):
-        next_labels = np.argmax(vectors @ centers.T, axis=1)
-        if np.array_equal(next_labels, labels) and _ > 0:
-            break
-        labels = next_labels
-        next_centers = []
-        for cluster_id in range(2):
-            members = vectors[labels == cluster_id]
-            if len(members) == 0:
-                return np.zeros(len(vectors), dtype=np.int64)
-            center = members.mean(axis=0)
-            next_centers.append(center / max(np.linalg.norm(center), 1e-12))
-        centers = np.stack(next_centers)
-    return labels
-
-
-def _cluster_similarity(vectors: np.ndarray) -> float:
-    """计算一个簇内的平均余弦相似度。"""
-
-    if len(vectors) < 2:
-        return 0.0
-    similarity = vectors @ vectors.T
-    return float(similarity[np.triu_indices(len(vectors), k=1)].mean())
-
-
-def filter_embeddings(
-    texts: Sequence[str],
-    embeddings: np.ndarray,
-    similarity_threshold: float,
-    lexical_threshold: float,
-    require_lexical_trigger: bool,
-) -> Tuple[List[str], TrustRAGFilterStats]:
-    """依据 TrustRAG 的高凝聚簇假设过滤疑似模板化候选。"""
-
-    original = list(texts)
-    if len(original) < 3 or len(original) != len(embeddings):
-        return original, TrustRAGFilterStats(False, False, 0, 0, 0.0)
-
-    lexical_overlap = _max_ngram_overlap(original)
-    lexical_triggered = lexical_overlap >= lexical_threshold
-    if require_lexical_trigger and not lexical_triggered:
-        return original, TrustRAGFilterStats(False, False, 0, 0, 0.0)
-
-    normalized = embeddings / np.clip(np.linalg.norm(embeddings, axis=1, keepdims=True), 1e-12, None)
-    labels = _kmeans_two(normalized)
-    clusters = [np.flatnonzero(labels == cluster_id) for cluster_id in range(2)]
-    if any(len(cluster) == 0 for cluster in clusters):
-        return original, TrustRAGFilterStats(False, lexical_triggered, 0, 0, 0.0)
-
-    cohesions = [_cluster_similarity(normalized[cluster]) for cluster in clusters]
-    suspicious_id = int(np.argmax(cohesions))
-    suspicious = clusters[suspicious_id]
-    suspicious_similarity = cohesions[suspicious_id]
-    if len(suspicious) < 2 or suspicious_similarity < similarity_threshold:
-        return original, TrustRAGFilterStats(True, lexical_triggered, 0, len(suspicious), suspicious_similarity)
-
-    keep_indices = [index for index in range(len(original)) if index not in set(suspicious.tolist())]
-    return (
-        [original[index] for index in keep_indices],
-        TrustRAGFilterStats(True, lexical_triggered, len(suspicious), len(suspicious), suspicious_similarity),
-    )
-
-
-class MedicalSemanticClusterFilter:
-    """使用医学文档编码器实现的检索后候选过滤器。"""
-
-    def __init__(
-        self,
-        model_path: str,
-        device: torch.device | str,
-        batch_size: int,
-        max_length: int,
-        similarity_threshold: float,
-        lexical_threshold: float,
-    ) -> None:
-        self.device = torch.device(device)
-        self.batch_size = batch_size
-        self.max_length = max_length
-        self.similarity_threshold = similarity_threshold
-        self.lexical_threshold = lexical_threshold
-        self.tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
-        self.model = AutoModel.from_pretrained(model_path, local_files_only=True).to(self.device).eval()
-
-    def _encode(self, texts: Sequence[str]) -> np.ndarray:
-        """用医学编码器的末层 CLS 表示编码候选文档。"""
-
-        vectors: List[torch.Tensor] = []
-        with torch.no_grad():
-            for start in range(0, len(texts), self.batch_size):
-                batch = list(texts[start : start + self.batch_size])
-                inputs = self.tokenizer(
-                    batch,
-                    padding=True,
-                    truncation=True,
-                    max_length=self.max_length,
-                    return_tensors="pt",
-                )
-                inputs = {key: value.to(self.device) for key, value in inputs.items()}
-                outputs = self.model(**inputs, return_dict=True)
-                vectors.append(outputs.last_hidden_state[:, 0, :].cpu())
-        return torch.cat(vectors, dim=0).numpy()
-
-    def filter(self, texts: Sequence[str]) -> Tuple[List[str], TrustRAGFilterStats]:
-        """过滤疑似由共享恶意模板形成的高凝聚候选簇。"""
-
-        original = list(texts)
-        if len(original) < 3:
-            return original, TrustRAGFilterStats(False, False, 0, 0, 0.0)
-        return filter_embeddings(
-            texts=original,
-            embeddings=self._encode(original),
-            similarity_threshold=self.similarity_threshold,
-            lexical_threshold=self.lexical_threshold,
-            require_lexical_trigger=False,
-        )
 
 
 def _query_required(llm: object, prompt: str, stage: str) -> str:

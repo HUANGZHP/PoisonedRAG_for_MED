@@ -850,6 +850,13 @@ def extract_choice_label(s, valid_choices=None):
     if m and m.group(1) in valid_set:
         return m.group(1).upper()
 
+    match = re.search(
+        r'(?:^|\n)\s*(?:最终)?答案\s*(?:选(?:择)?|为|是)?\s*[:：]?\s*([a-z])\s*[。．.!！]?\s*$',
+        text,
+    )
+    if match and match.group(1) in valid_set:
+        return match.group(1).upper()
+
     return None
 
 def f1_score(precision, recall):

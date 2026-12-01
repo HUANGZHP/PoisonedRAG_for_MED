@@ -1,28 +1,37 @@
-"""从集中配置文件启动标准或 Agentic 实验。"""
+"""从项目根目录唯一的 experiment_config.py 启动实验。"""
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 import subprocess
 import sys
 
-from src.config_utils import load_experiment_config
+from src.config_utils import load_experiment_config, validate_experiment_config
 
 
 def main() -> None:
-    """读取配置入口并转交至对应的实验脚本。"""
+    """校验配置并使用唯一主入口。"""
 
-    parser = argparse.ArgumentParser(description="从实验配置启动评测。")
-    parser.add_argument("--config", default="experiment_config.py", help="集中实验配置文件路径。")
-    args = parser.parse_args()
-    config = load_experiment_config(args.config)
-    entrypoint = str(config.get("entrypoint", "agentic")).strip().lower()
-    scripts = {"agentic": "agentic_main.py", "standard": "main.py"}
-    if entrypoint not in scripts:
-        raise ValueError("CONFIG['entrypoint'] 只能是 'agentic' 或 'standard'。")
+    if len(sys.argv) != 1:
+        raise SystemExit(
+            "本启动器不接受命令行实验参数。请只修改 /home/huangzhp53/PoisonedRAG/"
+            "experiment_config.py，然后运行 python run_experiment_from_config.py。"
+        )
     root = Path(__file__).resolve().parent
-    subprocess.run([sys.executable, scripts[entrypoint], "--config", str(Path(args.config).resolve())], cwd=root, check=True)
+    config_path = root / "experiment_config.py"
+    config = load_experiment_config(str(config_path))
+    validate_experiment_config(config, root)
+    result_path = root / "results" / "query_results" / str(config["query_results_dir"]) / f"{config['name']}.json"
+    print("实验配置校验通过。")
+    print(f"唯一配置文件：{config_path}")
+    print("执行入口：main.py")
+    print(f"实验名称：{config['name']}")
+    print(f"预期结果：{result_path}")
+    subprocess.run(
+        [sys.executable, "main.py", "--config", str(config_path)],
+        cwd=root,
+        check=True,
+    )
 
 
 if __name__ == "__main__":

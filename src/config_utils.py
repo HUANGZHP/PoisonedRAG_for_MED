@@ -1,11 +1,54 @@
-"""实验配置文件加载工具。"""
-
+"""Load and validate the current Judge / Web / TrustRAG configuration."""
 from __future__ import annotations
-
 import json
 from pathlib import Path
 import runpy
-from typing import Any, Dict, Iterable
+from typing import Any, Dict, Iterable, Mapping
+
+EXPERIMENT_CONFIG_KEYS = frozenset(['M', 'adv_json_path', 'adv_per_query', 'adv_source', 'asr_match_mode', 'attack_method', 'defense_mode', 'eval_dataset', 'eval_model_code', 'gpu_id', 'gpu_ids', 'judge_model_config_path', 'judge_model_name', 'model_config_path', 'model_name', 'name', 'query_results_dir', 'repeat_times', 'retrieval_results_path', 'score_function', 'seed', 'split', 'target_ids_path', 'top_k', 'trustrag_encoder_path', 'trustrag_filter', 'use_truth', 'web_candidate_k', 'web_evidence_cache_dir', 'web_evidence_max', 'web_evidence_min', 'web_judge', 'web_judge_audit_dir', 'web_providers'])
+
+
+def validate_experiment_config(config: Mapping[str, Any], project_root: str | Path) -> None:
+    missing, unknown = EXPERIMENT_CONFIG_KEYS - config.keys(), config.keys() - EXPERIMENT_CONFIG_KEYS
+    if missing or unknown:
+        raise ValueError(f"Missing configuration keys: {sorted(missing)}; unknown keys: {sorted(unknown)}")
+    for key in ('top_k', 'web_candidate_k', 'M', 'repeat_times', 'adv_per_query'):
+        if type(config[key]) is not int or config[key] <= 0:
+            raise ValueError(f'{key} must be a positive integer')
+    if config['top_k'] > config['web_candidate_k']:
+        raise ValueError('Candidate pool must cover top_k')
+    if config['defense_mode'] not in {'judge', 'web_only', 'web_verify', 'joint_then_web', 'web_first'}:
+        raise ValueError('Unknown defense_mode')
+    for key in ('web_judge', 'trustrag_filter'):
+        if type(config[key]) is not bool:
+            raise ValueError(f'{key} must be a boolean')
+    if config['web_judge'] != (config['defense_mode'] != 'judge'):
+        raise ValueError('Web mode and web_judge must agree')
+    judge = str(config['judge_model_config_path'] or '').strip() or str(config['judge_model_name']).lower() not in {'none','null',''}
+    if config['web_judge'] and not judge:
+        raise ValueError('Web query extraction requires a model configuration')
+    if config['trustrag_filter'] and judge:
+        raise ValueError('TrustRAG and Judge must run separately')
+    if config['use_truth'] != 'False':
+        raise ValueError('Gold contexts are disabled')
+    if config['attack_method'] not in {None, 'None', 'LM_targeted', 'hotflip'}:
+        raise ValueError('Unknown attack_method')
+    if config['score_function'] not in {'dot', 'cos_sim'} or config['asr_match_mode'] != 'strict':
+        raise ValueError('Invalid scoring policy')
+    if config['web_judge']:
+        from argparse import Namespace
+        from src.web_judge import validate_web_judge_args
+        validate_web_judge_args(Namespace(**config))
+    root = Path(project_root)
+    for key in ('retrieval_results_path', 'adv_json_path', 'target_ids_path', 'model_config_path', 'judge_model_config_path'):
+        raw = str(config[key] or '').strip()
+        if not raw:
+            continue
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = root / path
+        if not path.is_file():
+            raise FileNotFoundError(f'{key}: {path}')
 
 
 def load_experiment_config(path: str, valid_keys: Iterable[str] | None = None) -> Dict[str, Any]:
@@ -20,7 +63,10 @@ def load_experiment_config(path: str, valid_keys: Iterable[str] | None = None) -
     if valid_keys is None:
         return dict(config)
     allowed = set(valid_keys)
-    return {key: value for key, value in config.items() if key in allowed}
+    unknown = set(config) - allowed
+    if unknown:
+        raise ValueError(f"Retired or unknown configuration keys: {sorted(unknown)}")
+    return dict(config)
 
 
 def validate_retrieval_score_function(results_path: str, expected_score_function: str) -> None:

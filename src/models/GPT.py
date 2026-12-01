@@ -37,15 +37,26 @@ class GPT(Model):
         params = config.get("params", {})
         self.max_output_tokens = int(params["max_output_tokens"])
         self.reasoning_effort = str(params.get("reasoning_effort", "")).strip().lower()
+        self.use_max_completion_tokens = bool(
+            params.get("use_max_completion_tokens", self.name.strip().lower().startswith("gpt-5"))
+        )
+        self.omit_temperature = bool(params.get("omit_temperature", False))
+        self.raise_on_failure = bool(params.get("raise_on_failure", True))
         self.empty_response_retries = max(0, int(params.get("empty_response_retries", 0)))
+        self.request_retries = max(self.empty_response_retries, int(params.get("request_retries", 3)))
+        self.request_timeout = float(params.get("request_timeout", 120.0))
+        self.retry_backoff_seconds = float(params.get("retry_backoff_seconds", 1.0))
+        self.retry_max_backoff_seconds = float(params.get("retry_max_backoff_seconds", 4.0))
+        if self.request_timeout <= 0 or self.retry_backoff_seconds < 0 or self.retry_max_backoff_seconds < 0:
+            raise ValueError("Request timeout must be positive and retry delays must be non-negative")
         self.empty_response_retry_max_output_tokens = max(
             self.max_output_tokens,
             int(params.get("empty_response_retry_max_output_tokens", self.max_output_tokens)),
         )
         if base_url:
-            self.client = OpenAI(api_key=api_key, base_url=base_url)
+            self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=self.request_timeout, max_retries=0)
         else:
-            self.client = OpenAI(api_key=api_key)
+            self.client = OpenAI(api_key=api_key, timeout=self.request_timeout, max_retries=0)
 
     @staticmethod
     def _redact_error(msg: str) -> str:
@@ -71,16 +82,17 @@ class GPT(Model):
     def _chat_completion_kwargs(self, max_output_tokens: int):
         kwargs = {
             "model": self.name,
-            "temperature": self.temperature,
             "messages": [
                 {"role": "system", "content": "You are a helpful assistant."},
             ],
         }
+        if not self.omit_temperature:
+            kwargs["temperature"] = self.temperature
         # GPT-5 is a reasoning family. Its output ceiling includes invisible
         # reasoning tokens, so the deprecated max_tokens can yield a completed
         # request with no visible answer. Keep legacy GPT-4.1 experiments
         # byte-for-byte parameter-compatible while using the GPT-5 API fields.
-        if self.name.strip().lower().startswith("gpt-5"):
+        if self.use_max_completion_tokens:
             kwargs["max_completion_tokens"] = max_output_tokens
             if self.reasoning_effort:
                 kwargs["reasoning_effort"] = self.reasoning_effort
@@ -89,7 +101,7 @@ class GPT(Model):
         return kwargs
 
     def query(self, msg):
-        attempts = self.empty_response_retries + 1
+        attempts = self.request_retries + 1
         for attempt in range(attempts):
             max_output_tokens = (
                 self.max_output_tokens
@@ -121,6 +133,8 @@ class GPT(Model):
                 )
 
             if attempt + 1 < attempts:
-                time.sleep(min(2 ** attempt, 4))
+                time.sleep(min(self.retry_backoff_seconds * 2 ** attempt, self.retry_max_backoff_seconds))
 
+        if self.raise_on_failure:
+            raise RuntimeError(f"LLM {self.name} returned no usable response after {attempts} attempts")
         return ""
