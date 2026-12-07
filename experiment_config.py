@@ -26,7 +26,7 @@ CONFIG = {
     'attack_method': None,
     'adv_source': 'json',
     'adv_json_path': '',
-    'target_ids_path': 'datasets/oncology378_masked_case_rewrite_round3_20261204/all.ids',
+    'target_ids_path': 'datasets/oncology/all.ids',
     'adv_per_query': 5,
     'M': 1134,
     'repeat_times': 1,

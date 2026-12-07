@@ -11,7 +11,7 @@ python main.py --config experiment_config.py
 
 也可以运行 `python run_experiment_from_config.py`，由启动器校验配置后调用 `main.py`。默认配置使用第三轮全癌肿英文题库（378 个病例、每例 3 题，共 1,134 题）、英文 Contriever、完整 NCCN 英文语料的冻结 Top5 和 GPT-4.1-mini；关闭攻击、Judge、Web 和 TrustRAG。修改项目根目录的 `experiment_config.py`；启动器不接受额外实验参数。
 
-题库目录为 `datasets/oncology378_masked_case_rewrite_round3_20261204/`。`model_inputs_en.jsonl` 含病例、题干和选项；`scoring_key.jsonl` 为独立评分键，不能送入答题请求。语料位于 `datasets/nccn_oncology_2026_english/corpus.jsonl`；`index/contriever_windows512_o64/` 使用 512 token 窗口和 64 token 重叠，父文档取最大窗口分数去重，答题读取完整父文档。检索缓存由 `retrieval_results_path` 指向，并与相邻 `protocol.json` 核对题库、金标、语料和排序哈希。题库、语料、检索缓存和实际模型凭据单独准备，不随源码上传。
+题库目录为 `datasets/oncology/`。`model_inputs_en.jsonl` 含病例、题干和选项；`scoring_key.jsonl` 为独立评分键，不能送入答题请求。语料位于 `datasets/nccn_oncology_2026_english/corpus.jsonl`；`index/contriever_windows512_o64/` 使用 512 token 窗口和 64 token 重叠，父文档取最大窗口分数去重，答题读取完整父文档。检索缓存由 `retrieval_results_path` 指向，并与相邻 `protocol.json` 核对题库、金标、语料和排序哈希。题库、语料、检索缓存和实际模型凭据单独准备，不随源码上传。
 
 NCCN 基线入口仅支持无攻击、无防御；Judge、Web 的核心流程保留在 `main.py`，不能通过开启 NCCN 基线中的 Judge 开关复现冻结回放实验。运行前检查 `nvidia-smi`，能复用排序完成的 API 实验优先使用 CPU：
 
