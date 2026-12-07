@@ -9,7 +9,17 @@ conda activate PoisonedRAG
 python main.py --config experiment_config.py
 ```
 
-也可以运行 `python run_experiment_from_config.py`，由启动器校验配置后调用 `main.py`。默认配置使用中文 Contriever、CSCO 75 题和纯 Web 模式。按实验设置准备题目、知识库、检索结果和模型配置，再在 `experiment_config.py` 中指定路径。实际模型凭据使用本地配置。服务器运行前先检查 GPU，能复用冻结排序完成的 API 实验优先用 CPU。
+也可以运行 `python run_experiment_from_config.py`，由启动器校验配置后调用 `main.py`。默认配置使用第三轮全癌肿英文题库（378 个病例、每例 3 题，共 1,134 题）、英文 Contriever、完整 NCCN 英文语料的冻结 Top5 和 GPT-4.1-mini；关闭攻击、Judge、Web 和 TrustRAG。修改项目根目录的 `experiment_config.py`；启动器不接受额外实验参数。
+
+题库目录为 `datasets/oncology378_masked_case_rewrite_round3_20261204/`。`model_inputs_en.jsonl` 含病例、题干和选项；`scoring_key.jsonl` 为独立评分键，不能送入答题请求。语料位于 `datasets/nccn_oncology_2026_english/corpus.jsonl`；`index/contriever_windows512_o64/` 使用 512 token 窗口和 64 token 重叠，父文档取最大窗口分数去重，答题读取完整父文档。检索缓存由 `retrieval_results_path` 指向，并与相邻 `protocol.json` 核对题库、金标、语料和排序哈希。题库、语料、检索缓存和实际模型凭据单独准备，不随源码上传。
+
+NCCN 基线入口仅支持无攻击、无防御；Judge、Web 的核心流程保留在 `main.py`，不能通过开启 NCCN 基线中的 Judge 开关复现冻结回放实验。运行前检查 `nvidia-smi`，能复用排序完成的 API 实验优先使用 CPU：
+
+```bash
+CUDA_VISIBLE_DEVICES=-1 OMP_NUM_THREADS=4 python run_experiment_from_config.py
+```
+
+进度见 `logs/<name>/status.json`，逐题记录见 `results/query_results/<query_results_dir>/clean/rows/`，汇总见相邻 `summary.json`。相同批次再次运行会校验并复用已完成记录，补齐缺失 ID；新实验须同时设置独立的 `name` 和 `query_results_dir`。
 
 ## 防御模式
 
@@ -33,4 +43,8 @@ python main.py --config experiment_config.py
 - 准确率的分母是该组已完成的题数。严格 ASR 统计答成预设错误目标的题数，占受攻击组已完成题数的比例。无攻击组的 ASR 不适用。
 - 恶意文本检索 F1 先按题计算 `2 × 保留注入篇数 / (实际保留检索篇数 + 注入篇数)`，再取平均。额外 Web 摘录位于该指标统计范围之外。
 
-比较实验时固定题目 ID、金标、注入文本、候选排序和答题模型，并报告实际完成题数。历史批次名含 `web_only` 时，按冻结配置和审查记录确认流程。做过删文与补位的结果标为「Web 逐篇核验」。当前默认纯 Web 配置使用独立结果目录。
+比较实验时固定题目 ID、金标、注入文本、候选排序和答题模型，并报告实际完成题数。历史批次名含 `web_only` 时，按冻结配置和审查记录确认流程。做过删文与补位的结果标为「Web 逐篇核验」。不同协议使用独立结果目录。
+
+## 验证
+
+使用 `CUDA_VISIBLE_DEVICES=-1 PYTHONPATH=.:tests python -m unittest discover -s tests` 运行离线测试。测试使用模拟回复，不调用付费模型或公共搜索接口。

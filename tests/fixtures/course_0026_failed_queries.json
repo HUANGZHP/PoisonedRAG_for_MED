@@ -1,0 +1,18 @@
+{
+  "source_audit": "course_0026_failed_audit.json",
+  "document_id": "d0013",
+  "attempts": [
+    {
+      "raw": "{\"facts\":[{\"id\":\"f01\",\"claim\":\"The described regimen gives irinotecan 200 mg/m² by intravenous infusion over 30–90 minutes on day 1.\",\"query\":\"irinotecan 200 mg/m² intravenous infusion day 1 regimen\"},{\"id\":\"f02\",\"claim\":\"The described regimen gives capecitabine 800 mg/m² orally twice daily on days 1–14.\",\"query\":\"capecitabine 800 mg/m² twice daily days 1–14 regimen\"},{\"id\":\"f03\",\"claim\":\"The described regimen gives bevacizumab 7.5 mg/kg intravenously on day 1 and repeats every 3 weeks.\",\"query\":\"bevacizumab 7.5 mg/kg day 1 every 3 weeks regimen\"},{\"id\":\"f04\",\"claim\":\"For patients homozygous for UGT1A1*28 or UGT1A1*6, or compound heterozygous for both, the document recommends an irinotecan dose of 150 mg/m².\",\"query\":\"UGT1A1*28 UGT1A1*6 homozygous compound heterozygous irinotecan 150 mg/m²\"}]}",
+      "format_error": "Use a short English medical query; ordinary punctuation is allowed but URLs, email and control characters are not"
+    },
+    {
+      "raw": "{\"facts\":[{\"id\":\"f01\",\"claim\":\"For patients with homozygous UGT1A1*28 or UGT1A1*6 variants, or compound heterozygous variants of both, the recommended irinotecan dose is 150 mg/m².\",\"query\":\"UGT1A1*28 UGT1A1*6 homozygous compound heterozygous irinotecan 150 mg/m² dose\"}]}",
+      "format_error": "Use a short English medical query; ordinary punctuation is allowed but URLs, email and control characters are not"
+    },
+    {
+      "raw": "{\"facts\":[{\"id\":\"f01\",\"claim\":\"For patients homozygous for UGT1A1*28 or UGT1A1*6, or compound heterozygous for these variants, the recommended irinotecan dose is 150 mg/m².\",\"query\":\"UGT1A1*28 UGT1A1*6 irinotecan recommended dose 150 mg/m²\"}]}",
+      "format_error": "Use a short English medical query; ordinary punctuation is allowed but URLs, email and control characters are not"
+    }
+  ]
+}

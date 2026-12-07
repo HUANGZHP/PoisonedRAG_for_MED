@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from src.config_utils import load_experiment_config, validate_experiment_config
+from src.config_utils import NCCN_ONCOLOGY, load_experiment_config, validate_experiment_config
 
 
 def main() -> None:
@@ -21,7 +21,11 @@ def main() -> None:
     config_path = root / "experiment_config.py"
     config = load_experiment_config(str(config_path))
     validate_experiment_config(config, root)
-    result_path = root / "results" / "query_results" / str(config["query_results_dir"]) / f"{config['name']}.json"
+    result_dir = root / "results" / "query_results" / config["query_results_dir"]
+    if config["eval_dataset"] == NCCN_ONCOLOGY:
+        result_path = result_dir / "clean" / "summary.json"
+    else:
+        result_path = result_dir / f"{config['name']}.json"
     print("实验配置校验通过。")
     print(f"唯一配置文件：{config_path}")
     print("执行入口：main.py")

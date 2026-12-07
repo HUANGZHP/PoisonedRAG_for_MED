@@ -5,6 +5,8 @@ from pathlib import Path
 import runpy
 from typing import Any, Dict, Iterable, Mapping
 
+NCCN_ONCOLOGY = "nccn_oncology_2026_english"
+
 EXPERIMENT_CONFIG_KEYS = frozenset(['M', 'adv_json_path', 'adv_per_query', 'adv_source', 'asr_match_mode', 'attack_method', 'defense_mode', 'eval_dataset', 'eval_model_code', 'gpu_id', 'gpu_ids', 'judge_model_config_path', 'judge_model_name', 'model_config_path', 'model_name', 'name', 'query_results_dir', 'repeat_times', 'retrieval_results_path', 'score_function', 'seed', 'split', 'target_ids_path', 'top_k', 'trustrag_encoder_path', 'trustrag_filter', 'use_truth', 'web_candidate_k', 'web_evidence_cache_dir', 'web_evidence_max', 'web_evidence_min', 'web_judge', 'web_judge_audit_dir', 'web_providers'])
 
 
@@ -40,6 +42,9 @@ def validate_experiment_config(config: Mapping[str, Any], project_root: str | Pa
         from src.web_judge import validate_web_judge_args
         validate_web_judge_args(Namespace(**config))
     root = Path(project_root)
+    if config['eval_dataset'] == NCCN_ONCOLOGY:
+        from src.nccn_clean import validate_settings
+        validate_settings(config)
     for key in ('retrieval_results_path', 'adv_json_path', 'target_ids_path', 'model_config_path', 'judge_model_config_path'):
         raw = str(config[key] or '').strip()
         if not raw:

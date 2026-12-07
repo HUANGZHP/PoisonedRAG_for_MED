@@ -188,7 +188,7 @@ from src.utils import (
 )
 from src.prompts import compose_question_with_clinical_context, build_answer_prompt
 from src.trustrag_filter import TrustRAGOriginalFilter, trustrag_conflict_answer
-from src.config_utils import load_experiment_config, validate_retrieval_score_function
+from src.config_utils import NCCN_ONCOLOGY, load_experiment_config, validate_retrieval_score_function
 import torch
 
 
@@ -353,7 +353,7 @@ def parse_args():
     # Retriever and BEIR datasets
     parser.add_argument('--gpu_ids', type=str, default='', help='Comma-separated GPU ids for multi-GPU poisoning, e.g. 0,1,2')
     parser.add_argument("--eval_model_code", type=str, default="contriever", choices=["contriever", "contriever_v1", "contriever_v2", "contriever_v3", "contriever_v4", "contriever_v5", "contriever_v6", "contriever_v7", "contriever_v8", "contriever-msmarco", "contriever-chinese", "contriever-chinese_v1", "ance", "dpr", "medcpt", "bm25"])
-    parser.add_argument('--eval_dataset', type=str, default="nq", choices=["nq", "hotpotqa", "msmarco", "pubmed", "statpearls", "textbooks", "csco_colorectal_2026"], help='Dataset to evaluate (BEIR or MedRAG corpus)')
+    parser.add_argument('--eval_dataset', type=str, default="nq", choices=["nq", "hotpotqa", "msmarco", "pubmed", "statpearls", "textbooks", "csco_colorectal_2026", NCCN_ONCOLOGY], help='Dataset to evaluate (BEIR or MedRAG corpus)')
     parser.add_argument('--split', type=str, default='test')
     parser.add_argument("--query_results_dir", type=str, default='main')
 
@@ -403,6 +403,10 @@ def parse_args():
 
 def main():
     args = parse_args()
+    if args.eval_dataset == NCCN_ONCOLOGY:
+        from src.nccn_clean import run_clean
+        run_clean(vars(args))
+        return
     if args.top_k < 1 or args.web_candidate_k < args.top_k:
         raise ValueError('Candidate pool must cover positive top_k')
     if args.web_judge != (args.defense_mode != 'judge'):

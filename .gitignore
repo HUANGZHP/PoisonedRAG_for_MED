@@ -243,3 +243,15 @@ MIRAGE/src/
 *.npz
 *.parquet
 *.jsonl
+
+# Keep local runtime artifacts and credentials out of source commits
+**/model_configs/
+/experiments/
+/references/
+**/._*
+*.orig
+*.bak
+
+# Preserve Python model adapter sources
+!/src/models/
+!/src/models/*.py
